@@ -688,7 +688,11 @@ static void display_pin(void *cls, char *pin) {
 }
 
 static const char *passwd(void *cls, int *len) {
-    *len = g_pin ? -2 : 0;   /* -2: a PIN is used instead of a password */
+    /* No password. The PIN pairing (pair-setup-pin, then check_register in
+     * pair-verify) controls access. UxPlay at this commit treats any non-zero
+     * len, -2 included, as "ask for a digest password" and then crashes on the
+     * NULL password in pairing_digest_verify. */
+    *len = 0;
     return NULL;
 }
 static void export_dacp(void *cls, const char *active_remote, const char *dacp_id) {}
