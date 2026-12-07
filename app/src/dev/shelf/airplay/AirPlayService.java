@@ -59,6 +59,21 @@ public class AirPlayService extends Service {
     private String lastAddress;
     private boolean restartWhenIdle;
 
+    /** Asked the launcher to turn the TV on in this connection already. */
+    private boolean tvOnRequested;
+
+    /** The launcher pressed Home to turn the TV on: put our picture back in front. */
+    private final BroadcastReceiver toFront = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            Class<?> cls = PinActivity.isOpen() ? PinActivity.class
+                    : VideoActivity.isOpen() ? VideoActivity.class
+                    : MirrorActivity.isOpen() ? MirrorActivity.class : null;
+            if (cls != null) startActivity(new Intent(c, cls)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        }
+    };
+
     /** Fire TV woke up (TV switched on): make sure the receiver is there. */
     private final BroadcastReceiver screenOn = new BroadcastReceiver() {
         @Override
@@ -97,6 +112,7 @@ public class AirPlayService extends Service {
         wifiLock.setReferenceCounted(false);
         wifiLock.acquire();
         registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
+        registerReceiver(toFront, new IntentFilter("dev.shelf.airplay.TO_FRONT"));
         watchNetwork();
         startServer();
     }
@@ -112,6 +128,7 @@ public class AirPlayService extends Service {
         stopServer();
         try {
             unregisterReceiver(screenOn);
+            unregisterReceiver(toFront);
         } catch (Exception ignored) {
         }
         if (netCallback != null) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCallback);
@@ -221,9 +238,16 @@ public class AirPlayService extends Service {
      */
     void wakeTv() {
         PowerManager pm = getSystemService(PowerManager.class);
-        if (pm.isInteractive()) return;
+        boolean asleep = !pm.isInteractive();
+        // Once per connection, and not while our picture is already up: the launcher then
+        // presses Home if the TV looks off, which is what makes Fire OS switch the TV on.
+        if (!tvOnRequested && !MirrorActivity.isOpen() && !VideoActivity.isOpen()) {
+            tvOnRequested = true;
+            sendBroadcast(new Intent("dev.shelf.launcher.SKIP_WAKE_APP").setPackage("dev.shelf.launcher")
+                    .putExtra("asleep", asleep));
+        }
+        if (!asleep) return;
         Log.i(TAG, "waking the TV");
-        sendBroadcast(new Intent("dev.shelf.launcher.SKIP_WAKE_APP").setPackage("dev.shelf.launcher"));
         @SuppressWarnings("deprecation")
         PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.FULL_WAKE_LOCK
                 | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "airplay:wake");
@@ -303,6 +327,7 @@ public class AirPlayService extends Service {
                 break;
             case EV_CONNECTIONS:
                 connections = a;
+                if (a == 0) tvOnRequested = false;
                 if (a == 0 && !mirroring) status = getString(R.string.status_ready);
                 if (a == 0 && restartWhenIdle) restart();
                 break;

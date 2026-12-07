@@ -24,6 +24,10 @@ public class PinActivity extends Activity {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
+    static boolean isOpen() {
+        return current != null;
+    }
+
     static void closeIfOpen() {
         PinActivity a = current;
         if (a != null) a.finish();
@@ -58,7 +62,7 @@ public class PinActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        showPin(i);
+        if (i.hasExtra("pin")) showPin(i);   // without one it is only brought to the front
     }
 
     private void showPin(Intent i) {

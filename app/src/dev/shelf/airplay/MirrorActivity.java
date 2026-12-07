@@ -21,6 +21,10 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         if (a != null) a.finish();
     }
 
+    static boolean isOpen() {
+        return current != null;
+    }
+
     static void videoSizeChanged() {
         MirrorActivity a = current;
         if (a != null) a.layoutSurface();

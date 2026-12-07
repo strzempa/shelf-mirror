@@ -52,6 +52,10 @@ public class VideoActivity extends Activity implements SurfaceHolder.Callback {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
+    static boolean isOpen() {
+        return current != null;
+    }
+
     static double[] state() {
         return new double[]{duration, position, rate, finished ? 1 : 0};
     }
@@ -98,7 +102,7 @@ public class VideoActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        load(i);
+        if (i.hasExtra("url")) load(i);   // without one it is only brought to the front
     }
 
     private void load(Intent i) {
