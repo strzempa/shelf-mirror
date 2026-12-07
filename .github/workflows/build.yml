@@ -39,6 +39,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           if [ -f release.keystore ]; then export KEYSTORE=release.keystore; else unset KEYSTORE_PASS KEY_ALIAS; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export VERSION_NAME="${GITHUB_REF_NAME#v}"; fi
           ./build.sh
       - uses: actions/upload-artifact@v4
         with:

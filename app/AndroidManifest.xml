@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.shelf.airplay"
-    android:versionCode="1"
+    android:versionCode="10000"
     android:versionName="1.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28" />
@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:label="@string/app_name"
@@ -22,6 +23,7 @@
         android:banner="@drawable/banner"
         android:theme="@style/Black"
         android:extractNativeLibs="true"
+        android:usesCleartextTraffic="true"
         android:allowBackup="false">
 
         <activity
@@ -42,6 +44,23 @@
             android:excludeFromRecents="true"
             android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|density" />
+
+        <activity
+            android:name=".VideoActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|density" />
+
+        <activity
+            android:name=".PinActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape" />
+
+        <receiver android:name=".Updater$UpdateReceiver" android:exported="false" />
 
         <service android:name=".AirPlayService" android:exported="false" />
 

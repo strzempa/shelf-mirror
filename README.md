@@ -14,13 +14,19 @@ to the TV's hardware H.264 decoder, and audio goes to AAudio.
 
 - Screen mirroring from iOS / iPadOS / macOS in portrait and landscape, up to 1080p60.
 - Audio from music and video apps (ALAC, AAC-LC, AAC-ELD), with the sender's volume control.
+- **Video links** (new, still being tested): the AirPlay button in YouTube, Safari and other video
+  apps hands the video itself to the TV, so the phone can be locked. Play/pause and seeking work
+  from the phone and from the remote (OK, left and right).
+- **Turns the TV on**: when something starts playing while the TV is off, the Fire TV wakes and
+  switches the TV on over HDMI-CEC (*Settings → Display & Sounds → HDMI CEC Device Control*).
+- **PIN for new devices**: a device connecting for the first time must type a 4-digit code shown
+  on the TV. Devices that did so once are remembered. This can be turned off in the app.
+- **Updates** from GitHub Releases, offered in the app and installed through the system installer.
 - The receiver starts with the device and stays reachable while the TV is off. It announces itself
   under the Fire TV's own name (*Settings → My Fire TV → About → Device Name*).
 - It recovers by itself when the Wi-Fi address changes or the sender drops off.
 
 **Not supported:**
-- Handing a video link to the TV (YouTube's or Safari's "AirPlay" video button); this mirrors the
-  screen instead.
 - AirPlay 2 multi-room audio.
 - DRM video (Netflix, Disney+, Apple TV+), which shows black, as it does on every non-Apple
   receiver.
@@ -38,6 +44,9 @@ ARM build for newer devices, which has not been tested on hardware yet. Reports 
    adb install -r ShelfMirror.apk
    ```
 3. Open **Shelf Mirror** once from the apps list. After that it starts on its own at every boot.
+4. Optional, for updates from the app: allow it to install apps, under *Settings → My Fire TV →
+   Developer options → Install unknown apps*, or with
+   `adb shell appops set dev.shelf.airplay REQUEST_INSTALL_PACKAGES allow`.
 
 On the iPhone, open *Control Center → Screen Mirroring* and pick your TV.
 
@@ -54,6 +63,8 @@ export ANDROID_HOME=~/Library/Android/sdk     # or wherever your SDK is
 ```
 
 - `ABIS=armeabi-v7a ./build.sh` builds for 32-bit ARM only.
+- `VERSION_NAME=1.2.0 ./build.sh` sets the version. CI does this from the tag (`v1.2.0`), and
+  the app compares it with the latest release to offer updates.
 - `SKIP_NATIVE=1 ./build.sh` rebuilds only the Java side.
 - Without a key, the first build creates a throw-away signing key in `local.keystore`. To sign
   with your own key, set `KEYSTORE`, `KEYSTORE_PASS` and `KEY_ALIAS` (in the environment or a
@@ -70,7 +81,12 @@ export ANDROID_HOME=~/Library/Android/sdk     # or wherever your SDK is
   - `AirPlayService` is a foreground service. It holds the multicast and Wi-Fi locks and restarts
     the server on a network change or wake.
   - `MirrorActivity` shows the picture full screen.
-  - `StatusActivity` is the app's tile.
+  - `VideoActivity` plays video links with Android's MediaPlayer. The receiver core serves the
+    HLS playlists on localhost.
+  - `PinActivity` shows the PIN for a new device. Paired devices are kept in
+    `paired-devices.txt`.
+  - `StatusActivity` is the app's tile, with the settings.
+  - `Updater` checks GitHub Releases.
 - `third_party/` is filled by `scripts/fetch-deps.sh` and is not committed.
 
 Works well with [Shelf](https://github.com/strzempa/shelf), a tvOS-style launcher for Fire TV. When both are

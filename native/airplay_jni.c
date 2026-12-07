@@ -28,7 +28,9 @@
 
 enum {
     EV_MIRROR_START = 1, EV_MIRROR_STOP = 2, EV_VIDEO_SIZE = 3,
-    EV_AUDIO_START = 4, EV_AUDIO_STOP = 5, EV_CONN_RESET = 6, EV_CONNECTIONS = 7
+    EV_AUDIO_START = 4, EV_AUDIO_STOP = 5, EV_CONN_RESET = 6, EV_CONNECTIONS = 7,
+    EV_PIN = 8, EV_PIN_DONE = 9,
+    EV_VIDEO_SCRUB = 11, EV_VIDEO_RATE = 12, EV_VIDEO_STOP = 13
 };
 
 void *alac_create(int frames_per_packet, int sample_rate);
@@ -37,11 +39,15 @@ void alac_destroy(void *h);
 
 static JavaVM *g_vm;
 static jobject g_service;
-static jmethodID g_on_event;
+static jmethodID g_on_event, g_on_url, g_playback_info;
 static raop_t *g_raop;
 static dnssd_t *g_dnssd;
 static int g_connections;
 static char g_host[64] = "FireTV";
+static bool g_pin, g_hls;
+static char g_regfile[512];
+static char g_lang[64] = "en";
+static pthread_mutex_t reglock = PTHREAD_MUTEX_INITIALIZER;
 
 /* Used by lib/mdnsd instead of gethostname() (see build-native.sh). */
 __attribute__((visibility("hidden"))) int airplay_gethostname(char *name, size_t len) {
@@ -49,17 +55,29 @@ __attribute__((visibility("hidden"))) int airplay_gethostname(char *name, size_t
     return 0;
 }
 
-static void event(int type, int a, int b) {
+/* Gets a JNIEnv for this thread; *attached says whether release_env must detach it. */
+static JNIEnv *get_env(bool *attached) {
     JNIEnv *env;
-    bool attached = false;
-    if (!g_vm || !g_service) return;
+    *attached = false;
+    if (!g_vm || !g_service) return NULL;
     if ((*g_vm)->GetEnv(g_vm, (void **) &env, JNI_VERSION_1_6) != JNI_OK) {
-        if ((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != JNI_OK) return;
-        attached = true;
+        if ((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != JNI_OK) return NULL;
+        *attached = true;
     }
-    (*env)->CallVoidMethod(env, g_service, g_on_event, type, a, b);
+    return env;
+}
+
+static void release_env(JNIEnv *env, bool attached) {
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     if (attached) (*g_vm)->DetachCurrentThread(g_vm);
+}
+
+static void event(int type, int a, int b) {
+    bool attached;
+    JNIEnv *env = get_env(&attached);
+    if (!env) return;
+    (*env)->CallVoidMethod(env, g_service, g_on_event, type, a, b);
+    release_env(env, attached);
 }
 
 /* ------------------------------------------------------------------ video */
@@ -341,8 +359,96 @@ static void mirror_video_running(void *cls, bool running) {
 
 static void video_reset(void *cls, reset_type_t type) {
     LOGI("video reset %d", (int) type);
-    video_stop_all();
-    event(EV_MIRROR_STOP, 0, 0);
+    switch (type) {
+        case RESET_TYPE_NOHOLD:            /* another sender took over */
+            if (g_hls) raop_destroy_airplay_video(g_raop, -1);
+            event(EV_VIDEO_STOP, 0, 0);
+            /* fall through */
+        case RESET_TYPE_RTP_SHUTDOWN:
+        case RESET_TYPE_RTP_TO_HLS_TEARDOWN:
+            video_stop_all();
+            event(EV_MIRROR_STOP, 0, 0);
+            break;
+        case RESET_TYPE_HLS_SHUTDOWN:
+            event(EV_VIDEO_STOP, 0, 0);
+            raop_destroy_airplay_video(g_raop, -1);
+            raop_remove_hls_connections(g_raop);
+            break;
+        case RESET_TYPE_HLS_EOS:
+            event(EV_VIDEO_STOP, 0, 0);
+            break;
+        default:
+            break;
+    }
+}
+
+/* ------------------------------------------------------------------ video links (HLS) */
+
+static void on_video_play(void *cls, const char *location, const float start) {
+    LOGI("video link, start at %.1f s", start);
+    bool attached;
+    JNIEnv *env = get_env(&attached);
+    if (!env) return;
+    jstring url = (*env)->NewStringUTF(env, location);
+    (*env)->CallVoidMethod(env, g_service, g_on_url, url, (jfloat) start);
+    (*env)->DeleteLocalRef(env, url);
+    release_env(env, attached);
+}
+
+static void on_video_scrub(void *cls, const float position) {
+    event(EV_VIDEO_SCRUB, (int) (position * 1000.0f), 0);
+}
+
+static void on_video_rate(void *cls, const float rate) {
+    event(EV_VIDEO_RATE, rate > 0.5f ? 1 : 0, 0);
+}
+
+static void on_video_stop(void *cls) {
+    event(EV_VIDEO_STOP, 0, 0);
+}
+
+/* {duration, position, rate, finished} from the Java player, in seconds */
+static bool playback_state(double out[4]) {
+    bool attached, ok = false;
+    JNIEnv *env = get_env(&attached);
+    if (!env) return false;
+    jdoubleArray arr = (jdoubleArray) (*env)->CallObjectMethod(env, g_service, g_playback_info);
+    if (arr && !(*env)->ExceptionCheck(env)) {
+        (*env)->GetDoubleArrayRegion(env, arr, 0, 4, out);
+        (*env)->DeleteLocalRef(env, arr);
+        ok = true;
+    }
+    release_env(env, attached);
+    return ok;
+}
+
+static void on_video_acquire_playback_info(void *cls, playback_info_t *info) {
+    double st[4] = {0, 0, 0, 0};
+    playback_state(st);
+    info->duration = st[0];
+    info->position = st[1];
+    info->rate = (float) st[2];
+    info->seek_start = 0;
+    info->seek_duration = st[0];
+    info->ready_to_play = true;
+    info->playback_buffer_empty = false;
+    info->playback_buffer_full = true;
+    info->playback_likely_to_keep_up = true;
+    if (st[3] > 0.5) {               /* reached the end */
+        info->position = -1.0;
+        info->duration = -1.0;
+    }
+}
+
+static float on_video_playlist_remove(void *cls) {
+    double st[4] = {0, 0, 0, 0};
+    event(EV_VIDEO_RATE, 0, 0);
+    playback_state(st);
+    return (float) st[1];
+}
+
+static void get_custom_profile(void *cls, const char **profile) {
+    *profile = NULL;
 }
 
 static int video_set_codec_and_size(void *cls, video_codec_t codec, unsigned short ws, unsigned short hs,
@@ -537,10 +643,54 @@ static void report_client_request(void *cls, char *deviceid, char *model, char *
     *admit = true;
 }
 
-static bool check_register(void *cls, const char *pk) { return true; }
-static void register_client(void *cls, const char *id, const char *pk, const char *name) {}
-static void display_pin(void *cls, char *pin) {}
-static const char *passwd(void *cls, int *len) { *len = 0; return NULL; }
+/* ------------------------------------------------------------------ PIN pairing */
+
+/* Devices that entered the PIN once: one base64 public key per line in g_regfile. */
+static bool is_registered(const char *pk) {
+    bool found = false;
+    char line[256];
+    FILE *f = fopen(g_regfile, "r");
+    if (!f) return false;
+    while (!found && fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        found = strcmp(line, pk) == 0;
+    }
+    fclose(f);
+    return found;
+}
+
+static bool check_register(void *cls, const char *pk) {
+    if (!g_pin) return true;
+    pthread_mutex_lock(&reglock);
+    bool ok = is_registered(pk);
+    pthread_mutex_unlock(&reglock);
+    LOGI("returning device %s", ok ? "known" : "unknown: asking for a PIN");
+    return ok;
+}
+
+static void register_client(void *cls, const char *id, const char *pk, const char *name) {
+    if (!g_pin) return;
+    pthread_mutex_lock(&reglock);
+    if (!is_registered(pk)) {
+        FILE *f = fopen(g_regfile, "a");
+        if (f) {
+            fprintf(f, "%s\n", pk);
+            fclose(f);
+        }
+        LOGI("new device paired");
+    }
+    pthread_mutex_unlock(&reglock);
+    event(EV_PIN_DONE, 0, 0);
+}
+
+static void display_pin(void *cls, char *pin) {
+    event(EV_PIN, atoi(pin), 0);
+}
+
+static const char *passwd(void *cls, int *len) {
+    *len = g_pin ? -2 : 0;   /* -2: a PIN is used instead of a password */
+    return NULL;
+}
 static void export_dacp(void *cls, const char *active_remote, const char *dacp_id) {}
 static void audio_set_metadata(void *cls, const void *buffer, int buflen) {}
 static void audio_set_coverart(void *cls, const void *buffer, int buflen) {}
@@ -563,13 +713,24 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
 
 JNIEXPORT jint JNICALL
 Java_dev_shelf_airplay_AirPlayService_nativeStart(JNIEnv *env, jobject thiz, jstring jname, jbyteArray jhw,
-                                                  jstring jkeyfile, jint width, jint height, jint fps) {
+                                                  jstring jkeyfile, jstring jregfile, jstring jlang,
+                                                  jint width, jint height, jint fps, jboolean pin, jboolean hls) {
     if (g_raop) return 0;
     if (!g_service) {
         g_service = (*env)->NewGlobalRef(env, thiz);
         jclass c = (*env)->GetObjectClass(env, thiz);
         g_on_event = (*env)->GetMethodID(env, c, "onNativeEvent", "(III)V");
+        g_on_url = (*env)->GetMethodID(env, c, "onNativeUrl", "(Ljava/lang/String;F)V");
+        g_playback_info = (*env)->GetMethodID(env, c, "playbackInfo", "()[D");
     }
+    g_pin = pin;
+    g_hls = hls;
+    const char *s = (*env)->GetStringUTFChars(env, jregfile, NULL);
+    snprintf(g_regfile, sizeof(g_regfile), "%s", s);
+    (*env)->ReleaseStringUTFChars(env, jregfile, s);
+    s = (*env)->GetStringUTFChars(env, jlang, NULL);
+    snprintf(g_lang, sizeof(g_lang), "%s", s[0] ? s : "en");
+    (*env)->ReleaseStringUTFChars(env, jlang, s);
     const char *name = (*env)->GetStringUTFChars(env, jname, NULL);
     const char *keyfile = (*env)->GetStringUTFChars(env, jkeyfile, NULL);
     jbyte hw[6];
@@ -586,10 +747,10 @@ Java_dev_shelf_airplay_AirPlayService_nativeStart(JNIEnv *env, jobject thiz, jst
         rc = -1;
         goto out;
     }
-    dnssd_set_airplay_features(g_dnssd, 0, 0);    /* no HLS video (yet) */
-    dnssd_set_airplay_features(g_dnssd, 4, 0);
-    dnssd_set_airplay_features(g_dnssd, 42, 0);   /* H.264 only */
-    dnssd_set_airplay_features(g_dnssd, 27, 0);   /* AirPlay 2 pairing */
+    dnssd_set_airplay_features(g_dnssd, 0, g_hls);   /* video links (HLS) */
+    dnssd_set_airplay_features(g_dnssd, 4, g_hls);
+    dnssd_set_airplay_features(g_dnssd, 42, 0);      /* H.264 only */
+    dnssd_set_airplay_features(g_dnssd, 27, g_pin);  /* legacy pairing, needed for the PIN */
 
     raop_callbacks_t cbs;
     memset(&cbs, 0, sizeof(cbs));
@@ -619,6 +780,13 @@ Java_dev_shelf_airplay_AirPlayService_nativeStart(JNIEnv *env, jobject thiz, jst
     cbs.video_reset = video_reset;
     cbs.video_set_codec_and_size = video_set_codec_and_size;
     cbs.mirror_video_running = mirror_video_running;
+    cbs.on_video_play = on_video_play;
+    cbs.on_video_scrub = on_video_scrub;
+    cbs.on_video_rate = on_video_rate;
+    cbs.on_video_stop = on_video_stop;
+    cbs.on_video_acquire_playback_info = on_video_acquire_playback_info;
+    cbs.on_video_playlist_remove = on_video_playlist_remove;
+    cbs.get_custom_profile = get_custom_profile;
 
     g_raop = raop_init(&cbs);
     if (!g_raop) {
@@ -637,6 +805,11 @@ Java_dev_shelf_airplay_AirPlayService_nativeStart(JNIEnv *env, jobject thiz, jst
     raop_set_plist(g_raop, "height", height);
     raop_set_plist(g_raop, "refreshRate", fps);
     raop_set_plist(g_raop, "maxFPS", fps);
+    if (g_pin) raop_set_plist(g_raop, "pin", 0);    /* a new random PIN for each new device */
+    if (g_hls) {
+        raop_set_plist(g_raop, "hls", 1);
+        raop_set_lang(g_raop, g_lang, NULL, g_lang);
+    }
 
     unsigned short tcp[3] = {0}, udp[3] = {0};
     raop_set_tcp_ports(g_raop, tcp);
@@ -680,6 +853,12 @@ Java_dev_shelf_airplay_AirPlayService_nativeStop(JNIEnv *env, jobject thiz) {
     audio_teardown();
     pthread_mutex_unlock(&alock);
     g_connections = 0;
+}
+
+/* The Java player reached the end of a video link. */
+JNIEXPORT void JNICALL
+Java_dev_shelf_airplay_AirPlayService_nativeVideoEnded(JNIEnv *env, jclass clazz) {
+    if (g_raop) raop_handle_eos(g_raop);
 }
 
 JNIEXPORT void JNICALL

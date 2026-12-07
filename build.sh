@@ -19,11 +19,19 @@ KEY_ALIAS=${KEY_ALIAS:-mirror}
 [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
   -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Shelf Mirror" >/dev/null
 
+# Release builds set VERSION_NAME (from the git tag, e.g. 1.2.0); the code is derived from it.
+VERSION_ARGS=()
+if [ -n "${VERSION_NAME:-}" ]; then
+  IFS=. read -r v1 v2 v3 <<< "$VERSION_NAME"
+  VERSION_CODE=${VERSION_CODE:-$(( ${v1:-0} * 10000 + ${v2:-0} * 100 + ${v3:-0} ))}
+  VERSION_ARGS=(--version-name "$VERSION_NAME" --version-code "$VERSION_CODE" --replace-version)
+fi
+
 [ "${SKIP_NATIVE:-0}" = 1 ] || ./native/build-native.sh
 B=build/app
 rm -rf $B && mkdir -p $B/gen $B/classes $B/dex
 "$BT/aapt2" compile --dir app/res -o $B/res.zip
-"$BT/aapt2" link -I "$JAR" --manifest app/AndroidManifest.xml --java $B/gen -o $B/unsigned.apk $B/res.zip
+"$BT/aapt2" link -I "$JAR" ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"} --manifest app/AndroidManifest.xml --java $B/gen -o $B/unsigned.apk $B/res.zip
 javac --release 8 -Xlint:-options -encoding UTF-8 -classpath "$JAR" -d $B/classes $(find app/src $B/gen -name '*.java')
 "$BT/d8" --min-api 26 --lib "$JAR" --output $B/dex $(find $B/classes -name '*.class')
 cp $B/unsigned.apk $B/with-code.apk

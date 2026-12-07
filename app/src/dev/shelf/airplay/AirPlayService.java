@@ -17,24 +17,30 @@ import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Surface;
 
 import java.io.File;
 import java.security.SecureRandom;
+import java.util.Locale;
 
 /** Runs the AirPlay receiver for as long as the Fire TV is on. */
 public class AirPlayService extends Service {
     static final String TAG = "AirPlay";
     static final int EV_MIRROR_START = 1, EV_MIRROR_STOP = 2, EV_VIDEO_SIZE = 3,
-            EV_AUDIO_START = 4, EV_AUDIO_STOP = 5, EV_CONN_RESET = 6, EV_CONNECTIONS = 7;
+            EV_AUDIO_START = 4, EV_AUDIO_STOP = 5, EV_CONN_RESET = 6, EV_CONNECTIONS = 7,
+            EV_PIN = 8, EV_PIN_DONE = 9, EV_VIDEO_SCRUB = 11, EV_VIDEO_RATE = 12, EV_VIDEO_STOP = 13;
 
     static {
         System.loadLibrary("airplay");
     }
 
-    native int nativeStart(String name, byte[] hwAddr, String keyFile, int width, int height, int fps);
+    native int nativeStart(String name, byte[] hwAddr, String keyFile, String pairedFile, String languages,
+                           int width, int height, int fps, boolean pin, boolean videoLinks);
+
+    static native void nativeVideoEnded();
 
     native void nativeStop();
 
@@ -44,6 +50,7 @@ public class AirPlayService extends Service {
     static volatile int videoWidth, videoHeight, connections;
     static volatile String status = "…";
     static volatile String name = "Fire TV";
+    private static AirPlayService instance;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private WifiManager.MulticastLock multicast;
@@ -70,6 +77,7 @@ public class AirPlayService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
         NotificationManager nm = getSystemService(NotificationManager.class);
         status = getString(R.string.status_starting);
         nm.createNotificationChannel(new NotificationChannel("airplay", getString(R.string.app_name), NotificationManager.IMPORTANCE_MIN));
@@ -109,6 +117,7 @@ public class AirPlayService extends Service {
         if (netCallback != null) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(netCallback);
         if (wifiLock != null) wifiLock.release();
         if (multicast != null) multicast.release();
+        if (instance == this) instance = null;
         super.onDestroy();
     }
 
@@ -120,7 +129,10 @@ public class AirPlayService extends Service {
     private void startServer() {
         String n = Settings.Global.getString(getContentResolver(), "device_name");
         name = (n == null || n.trim().isEmpty()) ? "Fire TV" : n.trim();
-        int rc = nativeStart(name, hwAddr(), new File(getFilesDir(), "airplay.pem").getAbsolutePath(), 1920, 1080, 60);
+        String lang = Locale.getDefault().getLanguage();
+        int rc = nativeStart(name, hwAddr(), new File(getFilesDir(), "airplay.pem").getAbsolutePath(),
+                pairedFile(this).getAbsolutePath(), "en".equals(lang) ? "en" : lang + ":en",
+                1920, 1080, 60, pinEnabled(this), true);
         running = rc == 0;
         status = running ? getString(R.string.status_ready) : getString(R.string.status_error, rc);
         Log.i(TAG, "start: " + rc + " as " + name);
@@ -173,6 +185,70 @@ public class AirPlayService extends Service {
         mirroring = false;
     }
 
+    // ---------------------------------------------------------------- settings
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("airplay", MODE_PRIVATE);
+    }
+
+    /** New devices must type a PIN shown on the TV; devices that did so once are remembered. */
+    static boolean pinEnabled(Context c) {
+        return prefs(c).getBoolean("pin", true);
+    }
+
+    static File pairedFile(Context c) {
+        return new File(c.getFilesDir(), "paired-devices.txt");
+    }
+
+    static void setPinEnabled(Context c, boolean on) {
+        prefs(c).edit().putBoolean("pin", on).apply();
+        restartIfRunning();
+    }
+
+    static void forgetDevices(Context c) {
+        //noinspection ResultOfMethodCallIgnored
+        pairedFile(c).delete();
+    }
+
+    static void restartIfRunning() {
+        AirPlayService s = instance;
+        if (s != null) s.restart();
+    }
+
+    /**
+     * Turns the TV on for AirPlay (the Fire TV wakes and switches the TV on over HDMI-CEC),
+     * and tells Shelf not to open its "when the TV turns on" app over the picture.
+     */
+    void wakeTv() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (pm.isInteractive()) return;
+        Log.i(TAG, "waking the TV");
+        sendBroadcast(new Intent("dev.shelf.launcher.SKIP_WAKE_APP").setPackage("dev.shelf.launcher"));
+        @SuppressWarnings("deprecation")
+        PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.FULL_WAKE_LOCK
+                | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "airplay:wake");
+        wl.acquire(5000);
+    }
+
+    // ---------------------------------------------------------------- video links
+
+    /** Called from native threads: the sender handed over a video link (YouTube, Safari…). */
+    @SuppressWarnings("unused")
+    void onNativeUrl(final String url, final float start) {
+        main.post(() -> {
+            wakeTv();
+            status = getString(R.string.status_video);
+            VideoActivity.play(this, url, start);
+            StatusActivity.refreshIfOpen();
+        });
+    }
+
+    /** Called from native threads: {duration, position, rate, finished}, in seconds. */
+    @SuppressWarnings("unused")
+    double[] playbackInfo() {
+        return VideoActivity.state();
+    }
+
     /** A stable, random, locally administered MAC: the AirPlay device id iPhones remember. */
     private byte[] hwAddr() {
         SharedPreferences p = getSharedPreferences("airplay", MODE_PRIVATE);
@@ -199,6 +275,9 @@ public class AirPlayService extends Service {
     private void handleEvent(int type, int a, int b) {
         switch (type) {
             case EV_MIRROR_START:
+                wakeTv();
+                PinActivity.closeIfOpen();
+                VideoActivity.stopIfOpen();
                 mirroring = true;
                 status = getString(R.string.status_mirroring);
                 startActivity(new Intent(this, MirrorActivity.class)
@@ -216,6 +295,7 @@ public class AirPlayService extends Service {
                 MirrorActivity.videoSizeChanged();
                 break;
             case EV_AUDIO_START:
+                wakeTv();
                 if (b == 0) status = getString(R.string.status_audio);
                 break;
             case EV_AUDIO_STOP:
@@ -226,10 +306,28 @@ public class AirPlayService extends Service {
                 if (a == 0 && !mirroring) status = getString(R.string.status_ready);
                 if (a == 0 && restartWhenIdle) restart();
                 break;
+            case EV_PIN:
+                wakeTv();
+                PinActivity.show(this, a);
+                break;
+            case EV_PIN_DONE:
+                PinActivity.closeIfOpen();
+                break;
+            case EV_VIDEO_SCRUB:
+                VideoActivity.seek(a);
+                break;
+            case EV_VIDEO_RATE:
+                VideoActivity.setPlaying(a != 0);
+                break;
+            case EV_VIDEO_STOP:
+                VideoActivity.stopIfOpen();
+                status = getString(connections > 0 ? R.string.status_connected : R.string.status_ready);
+                break;
             case EV_CONN_RESET:
                 // Lost the sender (network): start the server afresh so it is found again.
                 mirroring = false;
                 MirrorActivity.closeIfOpen();
+                VideoActivity.stopIfOpen();
                 restart();
                 break;
         }

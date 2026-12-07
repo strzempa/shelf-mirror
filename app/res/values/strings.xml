@@ -9,4 +9,21 @@
     <string name="status_connected">Connected</string>
     <string name="status_audio">Playing audio</string>
     <string name="how_to">iPhone / iPad: Control Center → Screen Mirroring\nMusic and video: the AirPlay icon in the app</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="up_to_date">Everything is up to date</string>
+    <string name="update_title">%1$s %2$s is available</string>
+    <string name="update_message">Install the update now? The app restarts afterwards.</string>
+    <string name="update_install">Install</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading %s…</string>
+    <string name="update_failed">The update could not be installed</string>
+    <string name="update_allow">Allow this app to install apps, then try again</string>
+    <string name="status_video">Playing video</string>
+    <string name="video_error">This video cannot be played on the TV</string>
+    <string name="pin_title">Enter this code on your device</string>
+    <string name="pin_hint">Only needed once for each new iPhone, iPad or Mac</string>
+    <string name="pin_on">PIN for new devices: on</string>
+    <string name="pin_off">PIN for new devices: off</string>
+    <string name="forget_devices">Forget paired devices</string>
+    <string name="devices_forgotten">Paired devices forgotten: they will be asked for a PIN again</string>
 </resources>

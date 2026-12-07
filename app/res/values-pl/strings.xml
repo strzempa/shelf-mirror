@@ -8,4 +8,21 @@
     <string name="status_connected">Połączono</string>
     <string name="status_audio">Odtwarzanie dźwięku</string>
     <string name="how_to">iPhone / iPad: Centrum sterowania → Synchronizacja ekranu\nMuzyka i wideo: ikona AirPlay w aplikacji</string>
+    <string name="check_updates">Sprawdź aktualizacje</string>
+    <string name="up_to_date">Wszystko jest aktualne</string>
+    <string name="update_title">Dostępna aktualizacja: %1$s %2$s</string>
+    <string name="update_message">Zainstalować teraz? Aplikacja uruchomi się ponownie.</string>
+    <string name="update_install">Zainstaluj</string>
+    <string name="update_later">Później</string>
+    <string name="update_downloading">Pobieranie: %s…</string>
+    <string name="update_failed">Nie udało się zainstalować aktualizacji</string>
+    <string name="update_allow">Pozwól tej aplikacji instalować aplikacje i spróbuj ponownie</string>
+    <string name="status_video">Odtwarzanie filmu</string>
+    <string name="video_error">Tego filmu nie da się odtworzyć na TV</string>
+    <string name="pin_title">Wpisz ten kod na urządzeniu</string>
+    <string name="pin_hint">Tylko raz dla każdego nowego iPhone’a, iPada lub Maca</string>
+    <string name="pin_on">PIN dla nowych urządzeń: włączony</string>
+    <string name="pin_off">PIN dla nowych urządzeń: wyłączony</string>
+    <string name="forget_devices">Zapomnij sparowane urządzenia</string>
+    <string name="devices_forgotten">Zapomniano urządzenia: przy następnym połączeniu poproszą o PIN</string>
 </resources>
