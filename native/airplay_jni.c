@@ -741,7 +741,8 @@ Java_dev_shelf_airplay_AirPlayService_nativeStart(JNIEnv *env, jobject thiz, jst
     int rc = 0, err = 0;
     snprintf(g_host, sizeof(g_host), "FireTV-%02x%02x", hw[4] & 0xff, hw[5] & 0xff);
 
-    g_dnssd = dnssd_init(name, (int) strlen(name), (const char *) hw, 6, 0, &err);
+    /* pin_pw 1 adds pw=true and sf=0x8c to the TXT records, which make the sender start PIN pairing */
+    g_dnssd = dnssd_init(name, (int) strlen(name), (const char *) hw, 6, g_pin ? 1 : 0, &err);
     if (err || !g_dnssd) {
         LOGW("dnssd_init failed: %d", err);
         rc = -1;
