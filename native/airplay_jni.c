@@ -659,8 +659,23 @@ static bool is_registered(const char *pk) {
     return found;
 }
 
+/* UxPlay makes a random PIN single-use: pair-setup-pin resets it to 0 at the
+ * first attempt, so after one typo every retry is checked against "0000".
+ * Once a code is shown, we pin it (value + 10000 = fixed PIN) so it stays valid
+ * for retries, and go back to random once a device pairs or the code is old. */
+#define PIN_VALID_SEC 120
+static time_t g_pin_shown;
+
+static void pin_reset_if_stale(bool force) {
+    if (g_pin_shown && (force || time(NULL) - g_pin_shown > PIN_VALID_SEC)) {
+        g_pin_shown = 0;
+        if (g_raop) raop_set_plist(g_raop, "pin", 0);
+    }
+}
+
 static bool check_register(void *cls, const char *pk) {
     if (!g_pin) return true;
+    pin_reset_if_stale(false);
     pthread_mutex_lock(&reglock);
     bool ok = is_registered(pk);
     pthread_mutex_unlock(&reglock);
@@ -680,11 +695,15 @@ static void register_client(void *cls, const char *id, const char *pk, const cha
         LOGI("new device paired");
     }
     pthread_mutex_unlock(&reglock);
+    pin_reset_if_stale(true);
     event(EV_PIN_DONE, 0, 0);
 }
 
 static void display_pin(void *cls, char *pin) {
-    event(EV_PIN, atoi(pin), 0);
+    int code = atoi(pin);
+    if (!g_pin_shown && g_raop) raop_set_plist(g_raop, "pin", 10000 + code);
+    g_pin_shown = time(NULL);
+    event(EV_PIN, code, 0);
 }
 
 static const char *passwd(void *cls, int *len) {
@@ -728,6 +747,7 @@ Java_dev_shelf_airplay_AirPlayService_nativeStart(JNIEnv *env, jobject thiz, jst
         g_playback_info = (*env)->GetMethodID(env, c, "playbackInfo", "()[D");
     }
     g_pin = pin;
+    g_pin_shown = 0;
     g_hls = hls;
     const char *s = (*env)->GetStringUTFChars(env, jregfile, NULL);
     snprintf(g_regfile, sizeof(g_regfile), "%s", s);
