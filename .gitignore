@@ -1,0 +1,9 @@
+build/
+app/libs/
+third_party/*
+!third_party/README.md
+*.keystore
+*.jks
+local.env
+build-openssl.log
+.DS_Store

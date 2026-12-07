@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shelf Mirror</string>
+    <string name="notification">Receiver is running</string>
+    <string name="status_starting">Starting…</string>
+    <string name="status_ready">Ready</string>
+    <string name="status_error">Could not start (%d)</string>
+    <string name="status_mirroring">Showing screen</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_audio">Playing audio</string>
+    <string name="how_to">iPhone / iPad: Control Center → Screen Mirroring\nMusic and video: the AirPlay icon in the app</string>
+</resources>

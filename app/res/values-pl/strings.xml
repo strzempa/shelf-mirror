@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification">Odbiornik działa</string>
+    <string name="status_starting">Uruchamianie…</string>
+    <string name="status_ready">Gotowy</string>
+    <string name="status_error">Błąd uruchamiania (%d)</string>
+    <string name="status_mirroring">Wyświetlanie ekranu</string>
+    <string name="status_connected">Połączono</string>
+    <string name="status_audio">Odtwarzanie dźwięku</string>
+    <string name="how_to">iPhone / iPad: Centrum sterowania → Synchronizacja ekranu\nMuzyka i wideo: ikona AirPlay w aplikacji</string>
+</resources>
