@@ -92,6 +92,14 @@ export ANDROID_HOME=~/Library/Android/sdk     # or wherever your SDK is
 Works well with [Shelf](https://github.com/strzempa/shelf), a tvOS-style launcher for Fire TV. When both are
 installed, Shelf starts the receiver as soon as the Fire TV boots, instead of a minute later.
 
+## Support
+
+Shelf Mirror is free, with no ads, no account and no time limits. If it saved you from buying
+a paid receiver, you can buy me a coffee:
+
+[![Buy me a coffee on Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/strzempa)
+[![Sponsor on GitHub](https://img.shields.io/badge/GitHub%20Sponsors-%E2%9D%A4-db61a2?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/strzempa)
+
 ## License
 
 GPL-3.0, because UxPlay is GPL-3.0; see [LICENSE](LICENSE). Third-party parts:
